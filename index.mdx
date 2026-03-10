@@ -1,97 +1,113 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "X For You Feed Algorithm"
+description: "Core recommendation system powering the For You feed on X, combining in-network and out-of-network content with Grok-based transformer ranking"
 ---
 
-## Setting up
+# Welcome to the X For You Feed Algorithm
 
-Get your documentation site up and running in minutes.
+The For You feed algorithm retrieves, ranks, and filters posts from two sources: in-network content (from accounts you follow) and out-of-network content (discovered through ML-based retrieval). Both sources are combined and ranked together using Phoenix, a Grok-based transformer model that predicts engagement probabilities for each post.
 
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
+<CardGroup cols={2}>
   <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
+    title="Overview"
+    icon="compass"
+    href="/overview"
   >
-    Edit your docs locally and preview them in real time.
+    Understand how the For You feed works
   </Card>
   <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
+    title="Architecture"
+    icon="sitemap"
+    href="/architecture"
   >
-    Customize the design and colors of your site to match your brand.
-  </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+    Explore the system architecture and components
   </Card>
   <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
+    title="Phoenix ML System"
+    icon="brain"
+    href="/phoenix/overview"
   >
-    Auto-generate API documentation from OpenAPI specifications.
-  </Card>
-</Columns>
-
-## Create beautiful pages
-
-Everything you need to create world-class documentation.
-
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+    Learn about the Grok-based transformer models
   </Card>
   <Card
-    title="Code samples"
+    title="API Reference"
     icon="code"
-    href="/essentials/code"
+    href="/api/source"
   >
-    Add sample code to demonstrate how to use your product.
+    Browse the complete API documentation
+  </Card>
+</CardGroup>
+
+## Key Features
+
+The X For You feed algorithm is built on several innovative design principles:
+
+<CardGroup cols={2}>
+  <Card
+    title="Grok-Based Transformer"
+    icon="wand-magic-sparkles"
+  >
+    Uses transformer architecture from the Grok-1 open source release, adapted for recommendation systems
   </Card>
   <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
+    title="Candidate Isolation"
+    icon="shield-halved"
   >
-    Display images and other media.
+    Special attention masking ensures candidates can't attend to each other during ranking
   </Card>
   <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
+    title="Multi-Action Prediction"
+    icon="list-check"
   >
-    Write once and reuse across your docs.
+    Predicts probabilities for likes, replies, reposts, clicks, and more
   </Card>
-</Columns>
+  <Card
+    title="Two-Stage Pipeline"
+    icon="layer-group"
+  >
+    Retrieval narrows millions of candidates to thousands, then ranking orders the final feed
+  </Card>
+</CardGroup>
 
-## Need inspiration?
+## Core Components
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+The system is built from several key components:
+
+<CardGroup cols={2}>
+  <Card
+    title="Home Mixer"
+    icon="blender"
+    href="/components/home-mixer"
+  >
+    Orchestration layer that assembles the For You feed
+  </Card>
+  <Card
+    title="Phoenix"
+    icon="fire"
+    href="/components/phoenix"
+  >
+    ML component for retrieval and ranking with Grok-based transformers
+  </Card>
+  <Card
+    title="Thunder"
+    icon="bolt"
+    href="/components/thunder"
+  >
+    In-memory post store and real-time ingestion pipeline
+  </Card>
+  <Card
+    title="Candidate Pipeline"
+    icon="pipe"
+    href="/components/candidate-pipeline"
+  >
+    Reusable framework for building recommendation pipelines
+  </Card>
+</CardGroup>
+
+## Design Philosophy
+
+<Note>
+The system relies entirely on the Grok-based transformer to learn relevance from user engagement sequences. No manual feature engineering for content relevance.
+</Note>
+
+This approach significantly reduces complexity in data pipelines and serving infrastructure while enabling the model to discover patterns that hand-engineered features might miss.

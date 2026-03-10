@@ -1,0 +1,110 @@
+---
+title: Phoenix ML System Overview
+description: Learn about Phoenix, the transformer-based recommendation system that powers content ranking and retrieval in the X For You Feed
+---
+
+Phoenix is a recommendation system that predicts user engagement (likes, reposts, replies, etc.) for content. It uses transformer-based architectures implemented in JAX to deliver personalized content recommendations at scale.
+
+## Two-Stage Pipeline
+
+Phoenix operates using a two-stage architecture that balances efficiency and accuracy:
+
+<Steps>
+  <Step title="Retrieval Stage">
+    Efficiently narrows down **millions of candidates** to **hundreds** using approximate nearest neighbor (ANN) search with a two-tower model
+  </Step>
+  
+  <Step title="Ranking Stage">
+    Scores and orders the retrieved candidates using a more expressive transformer model to produce the final ranked feed
+  </Step>
+</Steps>
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                           RECOMMENDATION PIPELINE                               │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                 │
+│   ┌──────────┐     ┌─────────────────────┐     ┌─────────────────────┐          │
+│   │          │     │                     │     │                     │          │
+│   │   User   │────▶│   STAGE 1:          │────▶│   STAGE 2:          │────▶ Feed│
+│   │ Request  │     │   RETRIEVAL         │     │   RANKING           │          │
+│   │          │     │   (Two-Tower)       │     │   (Transformer)     │          │
+│   └──────────┘     │                     │     │                     │          │
+│                    │   Millions → 1000s  │     │   1000s → Ranked    │          │
+│                    └─────────────────────┘     └─────────────────────┘          │
+│                                                                                 │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Hash-Based Embeddings" icon="hashtag">
+    Both models use multiple hash functions for efficient embedding lookup, enabling the system to handle sparse, high-cardinality features
+  </Card>
+  
+  <Card title="Shared Architecture" icon="share-nodes">
+    The retrieval user tower uses the same transformer architecture as the ranking model, ensuring consistency across stages
+  </Card>
+  
+  <Card title="Multi-Action Prediction" icon="chart-line">
+    The ranking model predicts multiple engagement types simultaneously (like, repost, reply, click, etc.)
+  </Card>
+  
+  <Card title="Candidate Isolation" icon="shield-halved">
+    Custom attention masking ensures candidates are scored independently, preventing batch composition effects
+  </Card>
+</CardGroup>
+
+## Transformer Foundation
+
+<Info>
+The transformer implementation in Phoenix is based on the [Grok-1 open source release](https://github.com/xai-org/grok-1) by xAI, adapted for recommendation system use cases with custom input embeddings and attention masking.
+</Info>
+
+The core architecture features:
+- **RMS Normalization** for stable training
+- **Rotary Position Embeddings (RoPE)** for position-aware attention
+- **Grouped Query Attention** for efficient inference
+- **SwiGLU Activations** in feed-forward layers
+
+## Input Features
+
+Phoenix processes rich contextual information:
+
+- **User features**: User identifiers encoded via hash functions
+- **Engagement history**: Posts the user has interacted with, including:
+  - Post content embeddings
+  - Author embeddings
+  - Action types (like, repost, reply)
+  - Product surface (Home, Search, etc.)
+- **Candidate posts**: Items to rank, with post and author embeddings
+
+## Output Predictions
+
+The ranking model produces a multi-action prediction tensor:
+
+```python
+Output shape: [B, num_candidates, num_actions]
+              │   │              └─ Like, Repost, Reply, Click, etc.
+              │   └─ Each candidate post in the batch
+              └─ Batch dimension
+```
+
+These predictions are used to compute final scores that determine content ordering in the feed.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Retrieval Model" icon="magnifying-glass" href="/phoenix/retrieval">
+    Learn about the two-tower retrieval architecture
+  </Card>
+  
+  <Card title="Ranking Model" icon="ranking-star" href="/phoenix/ranking">
+    Explore the transformer ranking model
+  </Card>
+  
+  <Card title="Architecture Details" icon="diagram-project" href="/phoenix/architecture">
+    Deep dive into attention masking and implementation
+  </Card>
+</CardGroup>

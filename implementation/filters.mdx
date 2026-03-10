@@ -1,0 +1,433 @@
+---
+title: Filters
+description: Filter trait and implementations for removing unwanted candidates
+---
+
+## Overview
+
+Filters remove unwanted candidates from the pipeline. They run **sequentially** after candidate hydration, allowing each filter to see the results of previous filters. Filters partition candidates into "kept" and "removed" sets.
+
+## Filter Trait
+
+The `Filter` trait defines the interface for filtering candidates:
+
+```rust candidate-pipeline/filter.rs
+pub struct FilterResult<C> {
+    pub kept: Vec<C>,
+    pub removed: Vec<C>,
+}
+
+#[async_trait]
+pub trait Filter<Q, C>: Any + Send + Sync
+where
+    Q: Clone + Send + Sync + 'static,
+    C: Clone + Send + Sync + 'static,
+{
+    /// Decide if this filter should run for the given query
+    fn enable(&self, _query: &Q) -> bool {
+        true
+    }
+
+    /// Filter candidates by evaluating each against some criteria.
+    /// Returns a FilterResult containing kept candidates (which continue to the next stage)
+    /// and removed candidates (which are excluded from further processing).
+    async fn filter(&self, query: &Q, candidates: Vec<C>) -> Result<FilterResult<C>, String>;
+
+    /// Returns a stable name for logging/metrics.
+    fn name(&self) -> &'static str {
+        util::short_type_name(type_name_of_val(self))
+    }
+}
+```
+
+<ParamField path="enable" type="fn(&self, &Q) -> bool">
+  Optional gating logic to conditionally enable/disable the filter based on query parameters
+</ParamField>
+
+<ParamField path="filter" type="async fn(&self, &Q, Vec<C>) -> Result<FilterResult<C>, String>">
+  The main filtering method. Partitions candidates into kept and removed sets.
+</ParamField>
+
+<ParamField path="name" type="fn(&self) -> &'static str">
+  Returns the filter name for logging and metrics. Auto-generated from the type name by default.
+</ParamField>
+
+## Age Filter
+
+The Age filter removes tweets older than a specified duration:
+
+```rust home-mixer/filters/age_filter.rs
+pub struct AgeFilter {
+    pub max_age: Duration,
+}
+
+impl AgeFilter {
+    pub fn new(max_age: Duration) -> Self {
+        Self { max_age }
+    }
+
+    fn is_within_age(&self, tweet_id: i64) -> bool {
+        snowflake::duration_since_creation_opt(tweet_id)
+            .map(|age| age <= self.max_age)
+            .unwrap_or(false)
+    }
+}
+
+#[async_trait]
+impl Filter<ScoredPostsQuery, PostCandidate> for AgeFilter {
+    async fn filter(
+        &self,
+        _query: &ScoredPostsQuery,
+        candidates: Vec<PostCandidate>,
+    ) -> Result<FilterResult<PostCandidate>, String> {
+        let (kept, removed): (Vec<_>, Vec<_>) = candidates
+            .into_iter()
+            .partition(|c| self.is_within_age(c.tweet_id));
+
+        Ok(FilterResult { kept, removed })
+    }
+}
+```
+
+<Info>
+  The Age filter uses Twitter's Snowflake ID format to extract the creation timestamp from the tweet ID itself, without requiring external service calls.
+</Info>
+
+## Self Tweet Filter
+
+The Self Tweet filter removes tweets where the author is the viewer:
+
+```rust home-mixer/filters/self_tweet_filter.rs
+pub struct SelfTweetFilter;
+
+#[async_trait]
+impl Filter<ScoredPostsQuery, PostCandidate> for SelfTweetFilter {
+    async fn filter(
+        &self,
+        query: &ScoredPostsQuery,
+        candidates: Vec<PostCandidate>,
+    ) -> Result<FilterResult<PostCandidate>, String> {
+        let viewer_id = query.user_id as u64;
+        let (kept, removed): (Vec<_>, Vec<_>) = candidates
+            .into_iter()
+            .partition(|c| c.author_id != viewer_id);
+
+        Ok(FilterResult { kept, removed })
+    }
+}
+```
+
+<Note>
+  This filter prevents users from seeing their own tweets in their For You feed, which improves content diversity.
+</Note>
+
+## Author Socialgraph Filter
+
+The Author Socialgraph filter removes candidates from blocked or muted authors:
+
+```rust home-mixer/filters/author_socialgraph_filter.rs
+pub struct AuthorSocialgraphFilter;
+
+#[async_trait]
+impl Filter<ScoredPostsQuery, PostCandidate> for AuthorSocialgraphFilter {
+    async fn filter(
+        &self,
+        query: &ScoredPostsQuery,
+        candidates: Vec<PostCandidate>,
+    ) -> Result<FilterResult<PostCandidate>, String> {
+        let viewer_blocked_user_ids = query.user_features.blocked_user_ids.clone();
+        let viewer_muted_user_ids = query.user_features.muted_user_ids.clone();
+
+        if viewer_blocked_user_ids.is_empty() && viewer_muted_user_ids.is_empty() {
+            return Ok(FilterResult {
+                kept: candidates,
+                removed: Vec::new(),
+            });
+        }
+
+        let mut kept: Vec<PostCandidate> = Vec::new();
+        let mut removed: Vec<PostCandidate> = Vec::new();
+
+        for candidate in candidates {
+            let author_id = candidate.author_id as i64;
+            let muted = viewer_muted_user_ids.contains(&author_id);
+            let blocked = viewer_blocked_user_ids.contains(&author_id);
+            if muted || blocked {
+                removed.push(candidate);
+            } else {
+                kept.push(candidate);
+            }
+        }
+
+        Ok(FilterResult { kept, removed })
+    }
+}
+```
+
+<Warning>
+  This filter respects user privacy preferences by removing content from blocked and muted authors. This is a critical safety and UX feature.
+</Warning>
+
+## Visibility Filtering (VF) Filter
+
+The VF filter applies visibility filtering rules based on safety results:
+
+```rust home-mixer/filters/vf_filter.rs
+pub struct VFFilter;
+
+#[async_trait]
+impl Filter<ScoredPostsQuery, PostCandidate> for VFFilter {
+    async fn filter(
+        &self,
+        _query: &ScoredPostsQuery,
+        candidates: Vec<PostCandidate>,
+    ) -> Result<FilterResult<PostCandidate>, String> {
+        let (removed, kept): (Vec<_>, Vec<_>) = candidates
+            .into_iter()
+            .partition(|c| should_drop(&c.visibility_reason));
+
+        Ok(FilterResult { kept, removed })
+    }
+}
+
+fn should_drop(reason: &Option<FilteredReason>) -> bool {
+    match reason {
+        Some(FilteredReason::SafetyResult(safety_result)) => {
+            matches!(safety_result.action, Action::Drop(_))
+        }
+        Some(_) => true,
+        None => false,
+    }
+}
+```
+
+<Info>
+  The VF filter applies content safety policies by removing tweets that violate safety rules. This relies on the `visibility_reason` field being hydrated earlier in the pipeline.
+</Info>
+
+## Available Filters
+
+The home-mixer service includes these filters:
+
+<CardGroup cols={2}>
+  <Card title="AgeFilter" icon="clock">
+    Removes tweets older than a specified duration
+  </Card>
+  
+  <Card title="AuthorSocialgraphFilter" icon="user-slash">
+    Removes tweets from blocked or muted authors
+  </Card>
+  
+  <Card title="CoreDataHydrationFilter" icon="database">
+    Removes tweets missing core data
+  </Card>
+  
+  <Card title="DedupConversationFilter" icon="comments">
+    Removes duplicate conversation threads
+  </Card>
+  
+  <Card title="DropDuplicatesFilter" icon="copy">
+    Removes exact duplicate tweets
+  </Card>
+  
+  <Card title="IneligibleSubscriptionFilter" icon="crown">
+    Removes subscription content for non-subscribers
+  </Card>
+  
+  <Card title="MutedKeywordFilter" icon="ban">
+    Removes tweets matching muted keywords
+  </Card>
+  
+  <Card title="PreviouslySeenPostsFilter" icon="eye">
+    Removes tweets the user has already seen
+  </Card>
+  
+  <Card title="PreviouslyServedPostsFilter" icon="server">
+    Removes tweets already served in recent requests
+  </Card>
+  
+  <Card title="RetweetDeduplicationFilter" icon="retweet">
+    Deduplicates retweets of the same original tweet
+  </Card>
+  
+  <Card title="SelfTweetFilter" icon="user">
+    Removes the user's own tweets
+  </Card>
+  
+  <Card title="VFFilter" icon="shield">
+    Applies visibility filtering safety rules
+  </Card>
+</CardGroup>
+
+## Sequential Execution
+
+Filters run sequentially, allowing each filter to see the results of previous filters:
+
+```rust candidate-pipeline/candidate_pipeline.rs
+async fn run_filters(
+    &self,
+    query: &Q,
+    mut candidates: Vec<C>,
+    filters: &[Box<dyn Filter<Q, C>>],
+    stage: PipelineStage,
+) -> (Vec<C>, Vec<C>) {
+    let request_id = query.request_id().to_string();
+    let mut all_removed = Vec::new();
+    
+    for filter in filters.iter().filter(|f| f.enable(query)) {
+        let backup = candidates.clone();
+        match filter.filter(query, candidates).await {
+            Ok(result) => {
+                candidates = result.kept;
+                all_removed.extend(result.removed);
+            }
+            Err(err) => {
+                error!(
+                    "request_id={} stage={:?} component={} failed: {}",
+                    request_id, stage, filter.name(), err
+                );
+                candidates = backup;
+            }
+        }
+    }
+    
+    info!(
+        "request_id={} stage={:?} kept {}, removed {}",
+        request_id, stage, candidates.len(), all_removed.len()
+    );
+    
+    (candidates, all_removed)
+}
+```
+
+<Note>
+  If a filter fails, the error is logged and the original candidate list is restored. This ensures filter failures don't accidentally remove valid candidates.
+</Note>
+
+## Filter Stages
+
+Filters can run at two points in the pipeline:
+
+<Steps>
+  <Step title="Pre-Selection Filtering">
+    Runs after candidate hydration, before scoring. Used for removing invalid or unwanted candidates.
+  </Step>
+  
+  <Step title="Post-Selection Filtering">
+    Runs after selection, on candidates that will be returned. Used for final safety checks.
+  </Step>
+</Steps>
+
+## Error Handling
+
+<Warning>
+  If a filter fails, the original candidate list is restored (no filtering occurs). This "safe" error handling prevents bugs in one filter from accidentally removing all candidates.
+</Warning>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Use Partition">
+    Use Rust's `partition` method for clean, functional filtering:
+    
+    ```rust
+    let (kept, removed): (Vec<_>, Vec<_>) = candidates
+        .into_iter()
+        .partition(|c| should_keep(c));
+    ```
+  </Accordion>
+  
+  <Accordion title="Early Exit">
+    Short-circuit when filtering isn't needed:
+    
+    ```rust
+    if viewer_blocked_user_ids.is_empty() && viewer_muted_user_ids.is_empty() {
+        return Ok(FilterResult {
+            kept: candidates,
+            removed: Vec::new(),
+        });
+    }
+    ```
+  </Accordion>
+  
+  <Accordion title="Logging Context">
+    Include meaningful context in error messages:
+    
+    ```rust
+    Err(format!("AgeFilter: invalid snowflake id {}", tweet_id))
+    ```
+  </Accordion>
+  
+  <Accordion title="Stats Instrumentation">
+    Use the stats macro for automatic metrics:
+    
+    ```rust
+    #[xai_stats_macro::receive_stats]
+    async fn filter(...) -> Result<FilterResult<PostCandidate>, String> {
+        // ...
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Partition Example
+
+The partition pattern is idiomatic Rust for filtering:
+
+```rust
+// Simple partition by condition
+let (kept, removed) = candidates
+    .into_iter()
+    .partition(|c| c.score > threshold);
+
+// Partition with complex logic
+let (kept, removed) = candidates
+    .into_iter()
+    .partition(|c| {
+        let is_valid = c.author_id != viewer_id;
+        let is_recent = age(c.tweet_id) < max_age;
+        is_valid && is_recent
+    });
+```
+
+## Performance Considerations
+
+<Tip>
+  Filters run sequentially and process all candidates, so keep filter logic fast. For expensive operations (like external service calls), hydrate the data earlier in the pipeline and filter based on hydrated fields.
+</Tip>
+
+## Conditional Enabling
+
+Filters can be conditionally enabled based on query parameters:
+
+```rust
+fn enable(&self, query: &ScoredPostsQuery) -> bool {
+    query.enable_age_filter
+}
+```
+
+This allows dynamic filter selection based on:
+- User experiments/flags
+- Query parameters
+- A/B test assignments
+- Feature flags
+
+## Related Topics
+
+<CardGroup cols={2}>
+  <Card title="Pipeline Framework" icon="diagram-project" href="/implementation/candidate-pipeline-framework">
+    Understand the overall pipeline execution flow
+  </Card>
+  
+  <Card title="Hydrators" icon="droplet" href="/implementation/hydrators">
+    Hydrate features used by filters
+  </Card>
+  
+  <Card title="Scorers" icon="star" href="/implementation/scorers">
+    Score candidates after filtering
+  </Card>
+  
+  <Card title="Visibility Filtering" icon="shield" href="/pipeline/filtering">
+    Learn about content safety policies
+  </Card>
+</CardGroup>

@@ -1,0 +1,389 @@
+---
+title: "Grok Transformer"
+description: "Core transformer architecture and attention mask utilities"
+---
+
+## Overview
+
+The Grok transformer provides the core neural architecture for both ranking and retrieval models. It implements a decoder-only transformer with grouped-query attention (GQA), RoPE positional encodings, and RMS normalization.
+
+## Classes
+
+### Transformer
+
+A transformer stack implementing the decoder architecture.
+
+<ParamField path="num_q_heads" type="int" required>
+  Number of query attention heads
+</ParamField>
+
+<ParamField path="num_kv_heads" type="int" required>
+  Number of key/value attention heads (for grouped-query attention)
+</ParamField>
+
+<ParamField path="key_size" type="int" required>
+  Dimension of attention keys and queries
+</ParamField>
+
+<ParamField path="widening_factor" type="float" required>
+  Factor for expanding FFN hidden dimension
+</ParamField>
+
+<ParamField path="attn_output_multiplier" type="float" required>
+  Multiplier applied to attention logits
+</ParamField>
+
+<ParamField path="num_layers" type="int" required>
+  Number of transformer layers
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional name for the transformer
+</ParamField>
+
+### TransformerConfig
+
+Configuration dataclass for the transformer architecture.
+
+<ParamField path="emb_size" type="int" required>
+  Embedding dimension size
+</ParamField>
+
+<ParamField path="key_size" type="int" required>
+  Dimension of attention keys
+</ParamField>
+
+<ParamField path="num_q_heads" type="int" required>
+  Number of query heads
+</ParamField>
+
+<ParamField path="num_kv_heads" type="int" required>
+  Number of key/value heads
+</ParamField>
+
+<ParamField path="num_layers" type="int" required>
+  Number of transformer layers
+</ParamField>
+
+<ParamField path="widening_factor" type="float" default="4.0">
+  FFN widening factor
+</ParamField>
+
+<ParamField path="attn_output_multiplier" type="float" default="1.0">
+  Attention output multiplier
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional configuration name
+</ParamField>
+
+### DecoderLayer
+
+A single transformer decoder layer.
+
+<ParamField path="num_q_heads" type="int" required>
+  Number of query attention heads
+</ParamField>
+
+<ParamField path="num_kv_heads" type="int" required>
+  Number of key/value attention heads
+</ParamField>
+
+<ParamField path="key_size" type="int" required>
+  Dimension of attention keys
+</ParamField>
+
+<ParamField path="num_layers" type="int" required>
+  Total number of layers in the stack
+</ParamField>
+
+<ParamField path="layer_index" type="Optional[int]">
+  Index of this layer in the stack
+</ParamField>
+
+<ParamField path="widening_factor" type="float" default="4.0">
+  FFN widening factor
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional layer name
+</ParamField>
+
+<ParamField path="attn_output_multiplier" type="float" default="1.0">
+  Attention output multiplier
+</ParamField>
+
+### MultiHeadAttention
+
+Multi-head attention with grouped-query attention and RoPE.
+
+<ParamField path="num_q_heads" type="int" required>
+  Number of query heads
+</ParamField>
+
+<ParamField path="num_kv_heads" type="int" required>
+  Number of key/value heads
+</ParamField>
+
+<ParamField path="key_size" type="int" required>
+  Dimension of keys and queries
+</ParamField>
+
+<ParamField path="with_bias" type="bool" default="True">
+  Whether to use bias in projections
+</ParamField>
+
+<ParamField path="value_size" type="Optional[int]">
+  Dimension of values (defaults to key_size)
+</ParamField>
+
+<ParamField path="model_size" type="Optional[int]">
+  Model dimension (defaults to key_size * num_q_heads)
+</ParamField>
+
+<ParamField path="attn_output_multiplier" type="float" default="1.0">
+  Multiplier for attention logits
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional module name
+</ParamField>
+
+### RotaryEmbedding
+
+Applies rotary positional embeddings (RoPE) as described in [RoFormer](https://arxiv.org/abs/2104.09864).
+
+<ParamField path="dim" type="int" required>
+  Dimensionality of the feature vectors (must be even)
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional module name
+</ParamField>
+
+<ParamField path="base_exponent" type="int" default="10000">
+  Base exponent for computing frequencies
+</ParamField>
+
+## Named Tuples
+
+### TransformerOutput
+
+Output of the transformer.
+
+<ResponseField name="embeddings" type="jax.Array">
+  Output embeddings from the transformer [B, T, D]
+</ResponseField>
+
+### DecoderOutput
+
+Output of a decoder layer.
+
+<ResponseField name="embeddings" type="jax.Array">
+  Output embeddings from the layer [B, T, D]
+</ResponseField>
+
+### MHAOutput
+
+Output of multi-head attention.
+
+<ResponseField name="embeddings" type="jax.Array">
+  Output embeddings from attention [B, T, D]
+</ResponseField>
+
+### TrainingState
+
+Container for training state.
+
+<ResponseField name="params" type="hk.Params">
+  Model parameters
+</ResponseField>
+
+## Methods
+
+### Transformer.\_\_call\_\_
+
+```python
+def __call__(
+    embeddings: jax.Array,
+    mask: jax.Array,
+    candidate_start_offset: Optional[int] = None,
+) -> TransformerOutput
+```
+
+Transforms input embedding sequences to output embedding sequences.
+
+<ParamField path="embeddings" type="jax.Array" required>
+  Input embeddings [B, T, D]
+</ParamField>
+
+<ParamField path="mask" type="jax.Array" required>
+  Padding mask [B, T], True for valid positions
+</ParamField>
+
+<ParamField path="candidate_start_offset" type="Optional[int]">
+  If provided, positions >= this offset are treated as candidates that can only attend to positions before the offset (user+history) and themselves (self-attention), but not to other candidates. Used for recommendation system inference.
+</ParamField>
+
+<ResponseField name="output" type="TransformerOutput">
+  Transformer output containing embeddings [B, T, D]
+</ResponseField>
+
+### RotaryEmbedding.\_\_call\_\_
+
+```python
+def __call__(
+    x: jax.Array,
+    seq_dim: int,
+    offset: jax.Array,
+    const_position: Optional[int] = None,
+    t: Optional[jax.Array] = None,
+) -> jax.Array
+```
+
+Apply rotary embeddings to input tensor.
+
+<ParamField path="x" type="jax.Array" required>
+  Input tensor to apply RoPE to
+</ParamField>
+
+<ParamField path="seq_dim" type="int" required>
+  Dimension index corresponding to the sequence
+</ParamField>
+
+<ParamField path="offset" type="jax.Array" required>
+  Position offset (scalar or per-batch element)
+</ParamField>
+
+<ParamField path="const_position" type="Optional[int]">
+  Use constant position for all tokens if provided
+</ParamField>
+
+<ParamField path="t" type="Optional[jax.Array]">
+  Custom position indices [B, T]
+</ParamField>
+
+<ResponseField name="output" type="jax.Array">
+  Tensor with rotary embeddings applied
+</ResponseField>
+
+## Utility Functions
+
+### make_recsys_attn_mask
+
+```python
+def make_recsys_attn_mask(
+    seq_len: int,
+    candidate_start_offset: int,
+    dtype: jnp.dtype = jnp.float32,
+) -> jax.Array
+```
+
+Create attention mask for recommendation system inference.
+
+Creates a mask where:
+- Positions 0 to `candidate_start_offset-1` (user+history): causal attention
+- Positions `candidate_start_offset` onwards (candidates): can attend to user+history and themselves (self-attention), but NOT to other candidates
+
+This ensures each candidate is scored independently based on user+history context.
+
+<ParamField path="seq_len" type="int" required>
+  Total sequence length (user + history + candidates)
+</ParamField>
+
+<ParamField path="candidate_start_offset" type="int" required>
+  Position where candidates start in the sequence
+</ParamField>
+
+<ParamField path="dtype" type="jnp.dtype" default="jnp.float32">
+  Data type for the mask
+</ParamField>
+
+<ResponseField name="mask" type="jax.Array">
+  Attention mask [1, 1, seq_len, seq_len] where 1 means "can attend"
+</ResponseField>
+
+### ffn_size
+
+```python
+def ffn_size(emb_size: int, widening_factor: float) -> int
+```
+
+Calculate FFN hidden dimension from embedding size and widening factor.
+
+<ParamField path="emb_size" type="int" required>
+  Embedding dimension
+</ParamField>
+
+<ParamField path="widening_factor" type="float" required>
+  Widening factor for FFN
+</ParamField>
+
+<ResponseField name="size" type="int">
+  FFN hidden size (adjusted to be multiple of 8)
+</ResponseField>
+
+### layer_norm
+
+```python
+def layer_norm(x: jax.Array) -> jax.Array
+```
+
+Apply RMS normalization to input.
+
+<ParamField path="x" type="jax.Array" required>
+  Input tensor
+</ParamField>
+
+<ResponseField name="output" type="jax.Array">
+  RMS-normalized tensor
+</ResponseField>
+
+### rotate_half
+
+```python
+def rotate_half(x: jax.Array) -> jax.Array
+```
+
+Obtain the rotated counterpart of each feature for RoPE.
+
+<ParamField path="x" type="jax.Array" required>
+  Input tensor
+</ParamField>
+
+<ResponseField name="output" type="jax.Array">
+  Rotated tensor
+</ResponseField>
+
+## Architecture Details
+
+### Attention Mechanism
+
+- **Grouped-Query Attention (GQA)**: Reduces KV cache size by sharing key/value heads across multiple query heads
+- **Rotary Positional Embeddings (RoPE)**: Encodes positional information directly into attention keys and queries
+- **Attention Clipping**: Logits are clipped using `tanh` to prevent overflow: `30.0 * tanh(logits / 30.0)`
+
+### Normalization
+
+- Uses RMS normalization instead of LayerNorm for efficiency
+- Applied before attention and FFN blocks (pre-norm architecture)
+
+### Feed-Forward Network
+
+- Uses GeGLU activation: `GELU(W1 * x) * (W2 * x)`
+- Hidden dimension calculated as: `int(widening_factor * emb_size) * 2 // 3`
+- Adjusted to be a multiple of 8 for hardware efficiency
+
+### Special Attention Mask
+
+The `make_recsys_attn_mask` function creates a specialized attention pattern for ranking:
+
+```
+User+History | Candidates
+-------------|-----------
+   Causal    | Self-only
+```
+
+- User and history tokens use causal attention (can attend to previous tokens)
+- Candidate tokens can attend to all user+history tokens and themselves
+- Candidates cannot attend to other candidates (ensures independent scoring)

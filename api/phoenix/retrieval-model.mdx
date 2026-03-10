@@ -1,0 +1,271 @@
+---
+title: "RecsysRetrievalModel"
+description: "Two-tower retrieval model for efficient candidate selection"
+---
+
+## Overview
+
+The `PhoenixRetrievalModel` implements a two-tower architecture for efficient retrieval of relevant posts. It uses the Phoenix transformer to encode user representations and a separate candidate tower for post embeddings, enabling fast approximate nearest neighbor (ANN) search.
+
+## Classes
+
+### PhoenixRetrievalModel
+
+A two-tower retrieval model using the Phoenix transformer for user encoding.
+
+<ParamField path="model" type="Transformer" required>
+  The underlying Grok transformer model for user encoding
+</ParamField>
+
+<ParamField path="config" type="PhoenixRetrievalModelConfig" required>
+  Model configuration including embedding size and sequence lengths
+</ParamField>
+
+<ParamField path="fprop_dtype" type="Any" default="jnp.bfloat16">
+  Forward propagation data type for computation
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional name for the model
+</ParamField>
+
+### PhoenixRetrievalModelConfig
+
+Configuration for the Phoenix Retrieval Model. Uses the same transformer architecture as the Phoenix ranker for encoding user representations.
+
+<ParamField path="model" type="TransformerConfig" required>
+  Transformer architecture configuration
+</ParamField>
+
+<ParamField path="emb_size" type="int" required>
+  Embedding dimension size
+</ParamField>
+
+<ParamField path="history_seq_len" type="int" default="128">
+  Maximum length of user history sequence
+</ParamField>
+
+<ParamField path="candidate_seq_len" type="int" default="32">
+  Maximum number of candidate posts (used for batch processing)
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional model name
+</ParamField>
+
+<ParamField path="fprop_dtype" type="Any" default="jnp.bfloat16">
+  Forward propagation data type
+</ParamField>
+
+<ParamField path="hash_config" type="HashConfig">
+  Hash configuration for multi-hash embeddings
+</ParamField>
+
+<ParamField path="product_surface_vocab_size" type="int" default="16">
+  Size of product surface vocabulary
+</ParamField>
+
+### CandidateTower
+
+Candidate tower that projects post+author embeddings to a shared embedding space.
+
+<ParamField path="emb_size" type="int" required>
+  Output embedding dimension
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional name for the tower
+</ParamField>
+
+## Named Tuples
+
+### RetrievalOutput
+
+Output of the retrieval model.
+
+<ResponseField name="user_representation" type="jax.Array">
+  L2-normalized user embedding [B, D]
+</ResponseField>
+
+<ResponseField name="top_k_indices" type="jax.Array">
+  Indices of top-k retrieved candidates [B, K]
+</ResponseField>
+
+<ResponseField name="top_k_scores" type="jax.Array">
+  Similarity scores for top-k candidates [B, K]
+</ResponseField>
+
+## Methods
+
+### \_\_call\_\_
+
+```python
+def __call__(
+    batch: RecsysBatch,
+    recsys_embeddings: RecsysEmbeddings,
+    corpus_embeddings: jax.Array,
+    top_k: int,
+    corpus_mask: Optional[jax.Array] = None,
+) -> RetrievalOutput
+```
+
+Retrieve top-k candidates from corpus for each user.
+
+<ParamField path="batch" type="RecsysBatch" required>
+  Batch containing hashes, actions, and product surfaces
+</ParamField>
+
+<ParamField path="recsys_embeddings" type="RecsysEmbeddings" required>
+  Pre-looked-up embeddings from embedding tables
+</ParamField>
+
+<ParamField path="corpus_embeddings" type="jax.Array" required>
+  Normalized corpus candidate embeddings [N, D]
+</ParamField>
+
+<ParamField path="top_k" type="int" required>
+  Number of candidates to retrieve
+</ParamField>
+
+<ParamField path="corpus_mask" type="Optional[jax.Array]">
+  Optional mask for valid corpus entries [N]
+</ParamField>
+
+<ResponseField name="output" type="RetrievalOutput">
+  Retrieval output containing user representation and top-k results
+</ResponseField>
+
+### build_user_representation
+
+```python
+def build_user_representation(
+    batch: RecsysBatch,
+    recsys_embeddings: RecsysEmbeddings,
+) -> Tuple[jax.Array, jax.Array]
+```
+
+Build user representation from user features and history using the Phoenix transformer.
+
+<ParamField path="batch" type="RecsysBatch" required>
+  Batch containing hashes, actions, and product surfaces
+</ParamField>
+
+<ParamField path="recsys_embeddings" type="RecsysEmbeddings" required>
+  Pre-looked-up embeddings from embedding tables
+</ParamField>
+
+<ResponseField name="user_representation" type="jax.Array">
+  L2-normalized user embedding [B, D]
+</ResponseField>
+
+<ResponseField name="user_norm" type="jax.Array">
+  Pre-normalization L2 norm [B, 1]
+</ResponseField>
+
+### build_candidate_representation
+
+```python
+def build_candidate_representation(
+    batch: RecsysBatch,
+    recsys_embeddings: RecsysEmbeddings,
+) -> Tuple[jax.Array, jax.Array]
+```
+
+Build candidate (item) representations by projecting post + author embeddings to a shared space.
+
+<ParamField path="batch" type="RecsysBatch" required>
+  Batch containing candidate hashes
+</ParamField>
+
+<ParamField path="recsys_embeddings" type="RecsysEmbeddings" required>
+  Pre-looked-up embeddings containing candidate embeddings
+</ParamField>
+
+<ResponseField name="candidate_representation" type="jax.Array">
+  L2-normalized candidate embeddings [B, C, D]
+</ResponseField>
+
+<ResponseField name="candidate_padding_mask" type="jax.Array">
+  Valid candidate mask [B, C]
+</ResponseField>
+
+### _retrieve_top_k
+
+```python
+def _retrieve_top_k(
+    user_representation: jax.Array,
+    corpus_embeddings: jax.Array,
+    top_k: int,
+    corpus_mask: Optional[jax.Array] = None,
+) -> Tuple[jax.Array, jax.Array]
+```
+
+Retrieve top-k candidates from a corpus for each user using dot product similarity.
+
+<ParamField path="user_representation" type="jax.Array" required>
+  Normalized user embeddings [B, D]
+</ParamField>
+
+<ParamField path="corpus_embeddings" type="jax.Array" required>
+  Normalized corpus candidate embeddings [N, D]
+</ParamField>
+
+<ParamField path="top_k" type="int" required>
+  Number of candidates to retrieve
+</ParamField>
+
+<ParamField path="corpus_mask" type="Optional[jax.Array]">
+  Optional mask for valid corpus entries [N]
+</ParamField>
+
+<ResponseField name="top_k_indices" type="jax.Array">
+  Indices of top-k candidates [B, K]
+</ResponseField>
+
+<ResponseField name="top_k_scores" type="jax.Array">
+  Similarity scores of top-k candidates [B, K]
+</ResponseField>
+
+## CandidateTower Methods
+
+### \_\_call\_\_
+
+```python
+def __call__(
+    post_author_embedding: jax.Array,
+) -> jax.Array
+```
+
+Project post+author embeddings to normalized representation.
+
+<ParamField path="post_author_embedding" type="jax.Array" required>
+  Concatenated post and author embeddings. Shape: [B, C, num_hashes, D] or [B, num_hashes, D]
+</ParamField>
+
+<ResponseField name="output" type="jax.Array">
+  Normalized candidate representation. Shape: [B, C, D] or [B, D]
+</ResponseField>
+
+## Architecture
+
+The two-tower architecture consists of:
+
+1. **User Tower**: Encodes user features + history using the Phoenix transformer
+   - Processes user embeddings and interaction history
+   - Outputs a single L2-normalized user representation vector
+
+2. **Candidate Tower**: Projects candidate embeddings to a shared space
+   - Two-layer MLP with SiLU activation
+   - Projects concatenated post+author embeddings
+   - Outputs L2-normalized candidate representations
+
+3. **Retrieval**: Uses dot product similarity between normalized embeddings
+   - Enables efficient ANN search in production
+   - Returns top-k candidates based on similarity scores
+
+## Usage Notes
+
+- Both user and candidate representations are L2-normalized
+- Dot product similarity is used for retrieval (equivalent to cosine similarity for normalized vectors)
+- The model is designed for efficient ANN search using libraries like FAISS or ScaNN
+- Constants: EPS = 1e-12, INF = 1e12 for numerical stability

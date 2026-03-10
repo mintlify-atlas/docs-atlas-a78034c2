@@ -1,0 +1,228 @@
+---
+title: "Hydrator"
+description: "API reference for the Hydrator trait in the X For You Feed Algorithm candidate pipeline"
+---
+
+## Overview
+
+The `Hydrator` trait defines how candidates are enriched with additional data. Hydrators run in parallel and populate specific fields on candidate objects by making async calls to external services.
+
+<Warning>
+  Hydrators MUST maintain the same candidate order and count. They cannot drop or reorder candidates - use Filter stages for removal.
+</Warning>
+
+## Trait Definition
+
+```rust
+pub trait Hydrator<Q, C>: Any + Send + Sync
+where
+    Q: Clone + Send + Sync + 'static,
+    C: Clone + Send + Sync + 'static,
+{
+    fn enable(&self, query: &Q) -> bool;
+    async fn hydrate(&self, query: &Q, candidates: &[C]) -> Result<Vec<C>, String>;
+    fn update(&self, candidate: &mut C, hydrated: C);
+    fn update_all(&self, candidates: &mut [C], hydrated: Vec<C>);
+    fn name(&self) -> &'static str;
+}
+```
+
+## Type Parameters
+
+<ParamField path="Q" type="generic">
+  The query type that contains request context and parameters
+  
+  **Constraints:** `Clone + Send + Sync + 'static`
+</ParamField>
+
+<ParamField path="C" type="generic">
+  The candidate type that will be hydrated with additional fields
+  
+  **Constraints:** `Clone + Send + Sync + 'static`
+</ParamField>
+
+## Methods
+
+### enable
+
+<ParamField path="enable" type="fn">
+  Determines whether this hydrator should run for the given query
+  
+  ```rust
+  fn enable(&self, query: &Q) -> bool
+  ```
+  
+  <ParamField path="query" type="&Q">
+    Reference to the query object
+  </ParamField>
+  
+  <ResponseField name="return" type="bool">
+    Returns `true` if this hydrator should run, `false` to skip. Default implementation returns `true`.
+  </ResponseField>
+</ParamField>
+
+### hydrate
+
+<ParamField path="hydrate" type="async fn">
+  Performs async operations to fetch data and returns candidates with hydrated fields
+  
+  ```rust
+  async fn hydrate(&self, query: &Q, candidates: &[C]) -> Result<Vec<C>, String>
+  ```
+  
+  <ParamField path="query" type="&Q">
+    Reference to the query object
+  </ParamField>
+  
+  <ParamField path="candidates" type="&[C]">
+    Slice of candidates to hydrate
+  </ParamField>
+  
+  <ResponseField name="return" type="Result<Vec<C>, String>">
+    Returns a vector with the same length and order as input, with only this hydrator's fields populated. Returns an error message on failure.
+  </ResponseField>
+  
+  <Warning>
+    The returned vector MUST have the same candidates in the same order as the input. Dropping or reordering candidates is not allowed.
+  </Warning>
+</ParamField>
+
+### update
+
+<ParamField path="update" type="fn">
+  Copies hydrated fields from a hydrated candidate into the target candidate
+  
+  ```rust
+  fn update(&self, candidate: &mut C, hydrated: C)
+  ```
+  
+  <ParamField path="candidate" type="&mut C">
+    Mutable reference to the candidate to update
+  </ParamField>
+  
+  <ParamField path="hydrated" type="C">
+    The hydrated candidate containing new field values
+  </ParamField>
+  
+  <Note>
+    Only copy the fields that this hydrator is responsible for. Leave other fields unchanged.
+  </Note>
+</ParamField>
+
+### update_all
+
+<ParamField path="update_all" type="fn">
+  Updates all candidates with their corresponding hydrated fields
+  
+  ```rust
+  fn update_all(&self, candidates: &mut [C], hydrated: Vec<C>)
+  ```
+  
+  <ParamField path="candidates" type="&mut [C]">
+    Mutable slice of candidates to update
+  </ParamField>
+  
+  <ParamField path="hydrated" type="Vec<C>">
+    Vector of hydrated candidates from the `hydrate` method
+  </ParamField>
+  
+  The default implementation iterates and calls `update` for each pair. Override for custom batching logic.
+</ParamField>
+
+### name
+
+<ParamField path="name" type="fn">
+  Returns a stable name for logging and metrics
+  
+  ```rust
+  fn name(&self) -> &'static str
+  ```
+  
+  <ResponseField name="return" type="&'static str">
+    A short type name derived from the implementing struct
+  </ResponseField>
+</ParamField>
+
+## Example Implementation
+
+Here's a real example that hydrates tweet author information from the Gizmoduck user service:
+
+```rust
+use xai_candidate_pipeline::hydrator::Hydrator;
+use tonic::async_trait;
+
+pub struct GizmoduckCandidateHydrator {
+    pub gizmoduck_client: Arc<dyn GizmoduckClient + Send + Sync>,
+}
+
+#[async_trait]
+impl Hydrator<ScoredPostsQuery, PostCandidate> for GizmoduckCandidateHydrator {
+    async fn hydrate(
+        &self,
+        _query: &ScoredPostsQuery,
+        candidates: &[PostCandidate],
+    ) -> Result<Vec<PostCandidate>, String> {
+        // Collect unique user IDs to fetch
+        let author_ids: Vec<_> = candidates
+            .iter()
+            .map(|c| c.author_id as i64)
+            .collect();
+
+        // Batch fetch user data
+        let users = self.gizmoduck_client
+            .get_users(author_ids)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        // Build hydrated candidates with only the fields we populate
+        let mut hydrated_candidates = Vec::with_capacity(candidates.len());
+        for candidate in candidates {
+            let user = users.get(&(candidate.author_id as i64));
+            let author_followers_count = user
+                .and_then(|u| u.counts.as_ref())
+                .map(|c| c.followers_count as i32);
+            let author_screen_name = user
+                .and_then(|u| u.profile.as_ref())
+                .map(|p| p.screen_name.clone());
+
+            hydrated_candidates.push(PostCandidate {
+                author_followers_count,
+                author_screen_name,
+                ..Default::default()
+            });
+        }
+
+        Ok(hydrated_candidates)
+    }
+
+    fn update(&self, candidate: &mut PostCandidate, hydrated: PostCandidate) {
+        // Only update the fields this hydrator is responsible for
+        candidate.author_followers_count = hydrated.author_followers_count;
+        candidate.author_screen_name = hydrated.author_screen_name;
+    }
+}
+```
+
+## Usage Notes
+
+- Multiple hydrators run in parallel to minimize latency
+- Batch operations in `hydrate` for efficiency (e.g., fetch all users in one request)
+- Only populate fields relevant to this hydrator in the returned candidates
+- Use `Default::default()` for other fields to avoid accidentally overwriting data
+- The pipeline merges results by calling `update` for each hydrator
+- Consider implementing custom `update_all` for optimized batch updates
+
+## Best Practices
+
+1. **Maintain Order**: Always return candidates in the same order as received
+2. **Batch Requests**: Deduplicate IDs and make bulk requests to external services
+3. **Partial Hydration**: Handle missing data gracefully with `Option` types
+4. **Error Handling**: Provide descriptive error messages for debugging
+5. **Field Isolation**: Only update fields owned by this hydrator in the `update` method
+
+## See Also
+
+- [Source](/api/source) - Fetches initial candidates
+- [Filter](/api/filter) - Removes candidates after hydration
+- [Scorer](/api/scorer) - Assigns scores after hydration
+- [Candidate Pipeline Architecture](/implementation/candidate-pipeline-framework) - Pipeline execution flow

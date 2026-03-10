@@ -1,0 +1,198 @@
+---
+title: 'Introduction to X For You Feed Algorithm'
+description: 'Learn how X uses ML-powered recommendation to deliver personalized content'
+---
+
+## Welcome to the X For You Feed Algorithm
+
+The X For You feed algorithm is a sophisticated recommendation system that combines machine learning with real-time data processing to deliver personalized content to users. This documentation provides a comprehensive guide to understanding, deploying, and customizing the system.
+
+<Note>
+  The transformer implementation is ported from the [Grok-1 open source release](https://github.com/xai-org/grok-1) by xAI, adapted for recommendation system use cases.
+</Note>
+
+## What Makes This System Unique
+
+The For You feed represents a modern approach to content recommendation that eliminates traditional complexity:
+
+<CardGroup cols={2}>
+  <Card title="No Hand-Engineered Features" icon="wand-magic-sparkles">
+    The Grok-based transformer learns relevance entirely from user engagement sequences, eliminating manual feature engineering
+  </Card>
+  <Card title="Real-Time Processing" icon="bolt">
+    Thunder provides sub-millisecond in-network content lookups through an in-memory architecture
+  </Card>
+  <Card title="Multi-Action Prediction" icon="chart-line">
+    Predicts 14 different engagement types simultaneously, from likes to blocks, for nuanced relevance scoring
+  </Card>
+  <Card title="Candidate Isolation" icon="shield">
+    Special attention masking ensures consistent, cacheable scores independent of batch composition
+  </Card>
+</CardGroup>
+
+## Key Components
+
+The system is built on four major components working together:
+
+<Steps>
+  <Step title="Home Mixer">
+    The orchestration layer that assembles your For You feed using a composable pipeline architecture
+    
+    **Location:** `home-mixer/`
+  </Step>
+  
+  <Step title="Thunder">
+    In-memory post store with realtime Kafka ingestion for lightning-fast in-network content retrieval
+    
+    **Location:** `thunder/`
+  </Step>
+  
+  <Step title="Phoenix">
+    ML component handling both retrieval (two-tower model) and ranking (Grok-based transformer)
+    
+    **Location:** `phoenix/`
+  </Step>
+  
+  <Step title="Candidate Pipeline">
+    Reusable framework providing composable traits for building recommendation pipelines
+    
+    **Location:** `candidate-pipeline/`
+  </Step>
+</Steps>
+
+## How Content Flows Through The System
+
+The For You feed retrieves, ranks, and filters posts from two distinct sources:
+
+<Tabs>
+  <Tab title="In-Network">
+    ### Thunder: In-Network Posts
+    
+    Posts from accounts you follow are retrieved from Thunder, an in-memory store that:
+    
+    - Consumes post create/delete events from Kafka in real-time
+    - Maintains per-user stores for original posts, replies/reposts, and videos
+    - Serves candidates in sub-millisecond timeframes
+    - Automatically trims posts older than the retention period
+    
+    This ensures you never miss content from people you've chosen to follow.
+  </Tab>
+  
+  <Tab title="Out-of-Network">
+    ### Phoenix Retrieval: Discovered Content
+    
+    Posts from the global corpus are discovered through ML-based similarity search:
+    
+    - **User Tower**: Encodes your engagement history into an embedding
+    - **Candidate Tower**: Encodes all posts into embeddings
+    - **Similarity Search**: Retrieves top candidates via dot product similarity
+    
+    This helps you discover new accounts and content aligned with your interests.
+  </Tab>
+</Tabs>
+
+## The Ranking Model
+
+Both in-network and out-of-network candidates are ranked together using **Phoenix**, a Grok-based transformer that:
+
+<Info>
+  Phoenix analyzes your engagement history (what you liked, replied to, shared, etc.) to understand your interests and predict which content is most relevant to you.
+</Info>
+
+### Multi-Action Prediction
+
+Rather than predicting a single "relevance" score, Phoenix predicts probabilities for 14 different actions:
+
+```python
+Predictions:
+├── P(favorite)        # Positive signal
+├── P(reply)           # Strong positive signal  
+├── P(repost)          # Strong positive signal
+├── P(quote)           # Positive signal
+├── P(click)           # Engagement signal
+├── P(profile_click)   # Interest signal
+├── P(video_view)      # Engagement signal
+├── P(photo_expand)    # Engagement signal
+├── P(share)           # Strong positive signal
+├── P(dwell)           # Time spent signal
+├── P(follow_author)   # Very strong positive signal
+├── P(not_interested)  # Negative signal
+├── P(block_author)    # Strong negative signal
+├── P(mute_author)     # Strong negative signal
+└── P(report)          # Strong negative signal
+```
+
+These predictions are combined into a weighted final score:
+
+```
+Final Score = Σ (weight_i × P(action_i))
+```
+
+<Warning>
+  Negative actions (block, mute, report) have negative weights, actively pushing down content you would likely dislike.
+</Warning>
+
+## Technology Stack
+
+<CardGroup cols={2}>
+  <Card title="Backend: Rust" icon="rust">
+    Home Mixer, Thunder, and Candidate Pipeline are built in Rust for performance and reliability
+  </Card>
+  <Card title="ML: JAX + Python" icon="python">
+    Phoenix models are implemented in JAX for high-performance tensor operations
+  </Card>
+  <Card title="Serving: gRPC" icon="server">
+    The system exposes a `ScoredPostsService` gRPC endpoint for efficient client communication
+  </Card>
+  <Card title="Data: Kafka" icon="stream">
+    Real-time post ingestion through Kafka ensures fresh content availability
+  </Card>
+</CardGroup>
+
+## What You'll Learn
+
+This documentation will guide you through:
+
+- **Understanding** the system architecture and design decisions
+- **Deploying** the components in your infrastructure  
+- **Customizing** scoring weights and filtering logic
+- **Monitoring** pipeline performance and debugging issues
+- **Extending** the framework with new sources, filters, and scorers
+
+<Tip>
+  Start with the [Overview](/overview) to understand how all components work together, then explore the [Architecture](/architecture) for technical details.
+</Tip>
+
+## Open Source
+
+This project is licensed under the Apache License 2.0, making it freely available for use, modification, and distribution.
+
+```bash
+# Clone the repository
+git clone https://github.com/x/for-you-algorithm
+cd for-you-algorithm
+
+# Explore the components
+ls -l
+# candidate-pipeline/
+# home-mixer/
+# phoenix/
+# thunder/
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="System Overview" icon="diagram-project" href="/overview">
+    Learn how the pipeline stages work together
+  </Card>
+  <Card title="Architecture Deep Dive" icon="microchip" href="/architecture">
+    Explore the technical architecture and design patterns
+  </Card>
+  <Card title="Phoenix ML Models" icon="brain" href="/phoenix/overview">
+    Understand the retrieval and ranking models
+  </Card>
+  <Card title="Deployment Guide" icon="rocket" href="/architecture">
+    Deploy the system in production
+  </Card>
+</CardGroup>

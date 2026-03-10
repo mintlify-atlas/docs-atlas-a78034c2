@@ -1,0 +1,372 @@
+---
+title: "RecsysModel (Ranking)"
+description: "Transformer-based ranking model for scoring candidate posts"
+---
+
+## Overview
+
+The `PhoenixModel` is a transformer-based recommendation model for ranking candidate posts. It processes user features, interaction history, and candidate posts to predict engagement actions.
+
+## Classes
+
+### PhoenixModel
+
+A transformer-based recommendation model for ranking candidates.
+
+<ParamField path="model" type="Transformer" required>
+  The underlying Grok transformer model
+</ParamField>
+
+<ParamField path="config" type="PhoenixModelConfig" required>
+  Model configuration including embedding size, sequence lengths, and hash config
+</ParamField>
+
+<ParamField path="fprop_dtype" type="Any" default="jnp.bfloat16">
+  Forward propagation data type for computation
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional name for the model
+</ParamField>
+
+### PhoenixModelConfig
+
+Configuration dataclass for the recommendation system model.
+
+<ParamField path="model" type="TransformerConfig" required>
+  Transformer architecture configuration
+</ParamField>
+
+<ParamField path="emb_size" type="int" required>
+  Embedding dimension size
+</ParamField>
+
+<ParamField path="num_actions" type="int" required>
+  Number of action types to predict (e.g., like, repost, reply)
+</ParamField>
+
+<ParamField path="history_seq_len" type="int" default="128">
+  Maximum length of user history sequence
+</ParamField>
+
+<ParamField path="candidate_seq_len" type="int" default="32">
+  Maximum number of candidate posts to rank
+</ParamField>
+
+<ParamField path="name" type="Optional[str]">
+  Optional model name
+</ParamField>
+
+<ParamField path="fprop_dtype" type="Any" default="jnp.bfloat16">
+  Forward propagation data type
+</ParamField>
+
+<ParamField path="hash_config" type="HashConfig">
+  Hash configuration for multi-hash embeddings
+</ParamField>
+
+<ParamField path="product_surface_vocab_size" type="int" default="16">
+  Size of product surface vocabulary (e.g., ForYou, Following, Search)
+</ParamField>
+
+### HashConfig
+
+Configuration for hash-based embeddings.
+
+<ParamField path="num_user_hashes" type="int" default="2">
+  Number of hash functions for user embeddings
+</ParamField>
+
+<ParamField path="num_item_hashes" type="int" default="2">
+  Number of hash functions for post embeddings
+</ParamField>
+
+<ParamField path="num_author_hashes" type="int" default="2">
+  Number of hash functions for author embeddings
+</ParamField>
+
+## Named Tuples
+
+### RecsysBatch
+
+Input batch for the recommendation model containing feature data (hashes, actions, product surfaces) but NOT embeddings.
+
+<ParamField path="user_hashes" type="jax.typing.ArrayLike">
+  User hash values [B, num_user_hashes]
+</ParamField>
+
+<ParamField path="history_post_hashes" type="jax.typing.ArrayLike">
+  Post hash values for history [B, S, num_item_hashes]
+</ParamField>
+
+<ParamField path="history_author_hashes" type="jax.typing.ArrayLike">
+  Author hash values for history [B, S, num_author_hashes]
+</ParamField>
+
+<ParamField path="history_actions" type="jax.typing.ArrayLike">
+  Multi-hot action vectors for history [B, S, num_actions]
+</ParamField>
+
+<ParamField path="history_product_surface" type="jax.typing.ArrayLike">
+  Product surface indices for history [B, S]
+</ParamField>
+
+<ParamField path="candidate_post_hashes" type="jax.typing.ArrayLike">
+  Post hash values for candidates [B, C, num_item_hashes]
+</ParamField>
+
+<ParamField path="candidate_author_hashes" type="jax.typing.ArrayLike">
+  Author hash values for candidates [B, C, num_author_hashes]
+</ParamField>
+
+<ParamField path="candidate_product_surface" type="jax.typing.ArrayLike">
+  Product surface indices for candidates [B, C]
+</ParamField>
+
+### RecsysEmbeddings
+
+Container for pre-looked-up embeddings from the embedding tables.
+
+<ParamField path="user_embeddings" type="jax.typing.ArrayLike">
+  Pre-looked-up user embeddings [B, num_user_hashes, D]
+</ParamField>
+
+<ParamField path="history_post_embeddings" type="jax.typing.ArrayLike">
+  Pre-looked-up post embeddings for history [B, S, num_item_hashes, D]
+</ParamField>
+
+<ParamField path="candidate_post_embeddings" type="jax.typing.ArrayLike">
+  Pre-looked-up post embeddings for candidates [B, C, num_item_hashes, D]
+</ParamField>
+
+<ParamField path="history_author_embeddings" type="jax.typing.ArrayLike">
+  Pre-looked-up author embeddings for history [B, S, num_author_hashes, D]
+</ParamField>
+
+<ParamField path="candidate_author_embeddings" type="jax.typing.ArrayLike">
+  Pre-looked-up author embeddings for candidates [B, C, num_author_hashes, D]
+</ParamField>
+
+### RecsysModelOutput
+
+Output of the recommendation model.
+
+<ResponseField name="logits" type="jax.Array">
+  Predicted logits for each candidate and action [B, num_candidates, num_actions]
+</ResponseField>
+
+## Methods
+
+### \_\_call\_\_
+
+```python
+def __call__(
+    batch: RecsysBatch,
+    recsys_embeddings: RecsysEmbeddings,
+) -> RecsysModelOutput
+```
+
+Forward pass for ranking candidates.
+
+<ParamField path="batch" type="RecsysBatch" required>
+  Batch containing hashes, actions, and product surfaces
+</ParamField>
+
+<ParamField path="recsys_embeddings" type="RecsysEmbeddings" required>
+  Pre-looked-up embeddings from embedding tables
+</ParamField>
+
+<ResponseField name="output" type="RecsysModelOutput">
+  Model output containing logits for each candidate. Shape: [B, num_candidates, num_actions]
+</ResponseField>
+
+### build_inputs
+
+```python
+def build_inputs(
+    batch: RecsysBatch,
+    recsys_embeddings: RecsysEmbeddings,
+) -> Tuple[jax.Array, jax.Array, int]
+```
+
+Build input embeddings from batch and pre-looked-up embeddings.
+
+<ParamField path="batch" type="RecsysBatch" required>
+  Batch containing hashes, actions, and product surfaces
+</ParamField>
+
+<ParamField path="recsys_embeddings" type="RecsysEmbeddings" required>
+  Pre-looked-up embeddings from embedding tables
+</ParamField>
+
+<ResponseField name="embeddings" type="jax.Array">
+  Combined embeddings [B, 1 + history_len + num_candidates, D]
+</ResponseField>
+
+<ResponseField name="padding_mask" type="jax.Array">
+  Padding mask [B, 1 + history_len + num_candidates]
+</ResponseField>
+
+<ResponseField name="candidate_start_offset" type="int">
+  Position where candidates start in the sequence
+</ResponseField>
+
+## Utility Functions
+
+### block_user_reduce
+
+```python
+def block_user_reduce(
+    user_hashes: jnp.ndarray,
+    user_embeddings: jnp.ndarray,
+    num_user_hashes: int,
+    emb_size: int,
+    embed_init_scale: float = 1.0,
+) -> Tuple[jax.Array, jax.Array]
+```
+
+Combine multiple user hash embeddings into a single user representation.
+
+<ParamField path="user_hashes" type="jnp.ndarray" required>
+  Hash values [B, num_user_hashes], where 0 = invalid/padding
+</ParamField>
+
+<ParamField path="user_embeddings" type="jnp.ndarray" required>
+  Looked-up embeddings [B, num_user_hashes, D]
+</ParamField>
+
+<ParamField path="num_user_hashes" type="int" required>
+  Number of hash functions used
+</ParamField>
+
+<ParamField path="emb_size" type="int" required>
+  Embedding dimension D
+</ParamField>
+
+<ParamField path="embed_init_scale" type="float" default="1.0">
+  Initialization scale for projection matrix
+</ParamField>
+
+<ResponseField name="user_embedding" type="jax.Array">
+  Combined user embedding [B, 1, D]
+</ResponseField>
+
+<ResponseField name="user_padding_mask" type="jax.Array">
+  True where user is valid [B, 1]
+</ResponseField>
+
+### block_history_reduce
+
+```python
+def block_history_reduce(
+    history_post_hashes: jnp.ndarray,
+    history_post_embeddings: jnp.ndarray,
+    history_author_embeddings: jnp.ndarray,
+    history_product_surface_embeddings: jnp.ndarray,
+    history_actions_embeddings: jnp.ndarray,
+    num_item_hashes: int,
+    num_author_hashes: int,
+    embed_init_scale: float = 1.0,
+) -> Tuple[jax.Array, jax.Array]
+```
+
+Combine history embeddings (post, author, actions, product_surface) into a sequence.
+
+<ParamField path="history_post_hashes" type="jnp.ndarray" required>
+  Post hash values [B, S, num_item_hashes]
+</ParamField>
+
+<ParamField path="history_post_embeddings" type="jnp.ndarray" required>
+  Post embeddings [B, S, num_item_hashes, D]
+</ParamField>
+
+<ParamField path="history_author_embeddings" type="jnp.ndarray" required>
+  Author embeddings [B, S, num_author_hashes, D]
+</ParamField>
+
+<ParamField path="history_product_surface_embeddings" type="jnp.ndarray" required>
+  Product surface embeddings [B, S, D]
+</ParamField>
+
+<ParamField path="history_actions_embeddings" type="jnp.ndarray" required>
+  Action embeddings [B, S, D]
+</ParamField>
+
+<ParamField path="num_item_hashes" type="int" required>
+  Number of hash functions for items
+</ParamField>
+
+<ParamField path="num_author_hashes" type="int" required>
+  Number of hash functions for authors
+</ParamField>
+
+<ParamField path="embed_init_scale" type="float" default="1.0">
+  Initialization scale for projection
+</ParamField>
+
+<ResponseField name="history_embeddings" type="jax.Array">
+  Combined history embeddings [B, S, D]
+</ResponseField>
+
+<ResponseField name="history_padding_mask" type="jax.Array">
+  Valid history positions [B, S]
+</ResponseField>
+
+### block_candidate_reduce
+
+```python
+def block_candidate_reduce(
+    candidate_post_hashes: jnp.ndarray,
+    candidate_post_embeddings: jnp.ndarray,
+    candidate_author_embeddings: jnp.ndarray,
+    candidate_product_surface_embeddings: jnp.ndarray,
+    num_item_hashes: int,
+    num_author_hashes: int,
+    embed_init_scale: float = 1.0,
+) -> Tuple[jax.Array, jax.Array]
+```
+
+Combine candidate embeddings (post, author, product_surface) into a sequence.
+
+<ParamField path="candidate_post_hashes" type="jnp.ndarray" required>
+  Post hash values [B, C, num_item_hashes]
+</ParamField>
+
+<ParamField path="candidate_post_embeddings" type="jnp.ndarray" required>
+  Post embeddings [B, C, num_item_hashes, D]
+</ParamField>
+
+<ParamField path="candidate_author_embeddings" type="jnp.ndarray" required>
+  Author embeddings [B, C, num_author_hashes, D]
+</ParamField>
+
+<ParamField path="candidate_product_surface_embeddings" type="jnp.ndarray" required>
+  Product surface embeddings [B, C, D]
+</ParamField>
+
+<ParamField path="num_item_hashes" type="int" required>
+  Number of hash functions for items
+</ParamField>
+
+<ParamField path="num_author_hashes" type="int" required>
+  Number of hash functions for authors
+</ParamField>
+
+<ParamField path="embed_init_scale" type="float" default="1.0">
+  Initialization scale for projection
+</ParamField>
+
+<ResponseField name="candidate_embeddings" type="jax.Array">
+  Combined candidate embeddings [B, C, D]
+</ResponseField>
+
+<ResponseField name="candidate_padding_mask" type="jax.Array">
+  Valid candidate positions [B, C]
+</ResponseField>
+
+## Notes
+
+- Hash value 0 is reserved for padding in all hash-based inputs
+- The model uses multi-hash embeddings to reduce collisions in the embedding space
+- Product surfaces represent different UI contexts (e.g., ForYou, Following, Search)
+- Actions are represented as multi-hot vectors to capture multiple engagement signals
