@@ -169,8 +169,8 @@ This project is licensed under the Apache License 2.0, making it freely availabl
 
 ```bash
 # Clone the repository
-git clone https://github.com/x/for-you-algorithm
-cd for-you-algorithm
+git clone https://github.com/xai-org/x-algorithm
+cd x-algorithm
 
 # Explore the components
 ls -l
@@ -178,6 +178,62 @@ ls -l
 # home-mixer/
 # phoenix/
 # thunder/
+```
+
+## Installation
+
+### Phoenix ML Models
+
+The Phoenix models require Python 3.11+ and the `uv` package manager:
+
+<Steps>
+  <Step title="Install uv">
+    Follow the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+    
+    ```bash
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+    ```
+  </Step>
+  
+  <Step title="Navigate to Phoenix directory">
+    ```bash
+    cd phoenix/
+    ```
+  </Step>
+  
+  <Step title="Run the models">
+    uv automatically manages dependencies and Python versions
+    
+    <CodeGroup>
+    ```bash Ranking Model
+    uv run run_ranker.py
+    ```
+    
+    ```bash Retrieval Model
+    uv run run_retrieval.py
+    ```
+    
+    ```bash Tests
+    uv run pytest test_recsys_model.py test_recsys_retrieval_model.py
+    ```
+    </CodeGroup>
+  </Step>
+</Steps>
+
+<Note>
+Dependencies are specified in `pyproject.toml` and include JAX 0.8.1, dm-haiku, and numpy. uv handles all package installation automatically.
+</Note>
+
+### Rust Components
+
+The Home Mixer, Thunder, and Candidate Pipeline components are written in Rust:
+
+```bash
+# Install Rust toolchain
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# Build all Rust components
+cargo build --release
 ```
 
 ## Next Steps

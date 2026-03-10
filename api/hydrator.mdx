@@ -220,6 +220,69 @@ impl Hydrator<ScoredPostsQuery, PostCandidate> for GizmoduckCandidateHydrator {
 4. **Error Handling**: Provide descriptive error messages for debugging
 5. **Field Isolation**: Only update fields owned by this hydrator in the `update` method
 
+## Related: QueryHydrator
+
+The `QueryHydrator` trait is used for hydrating the query/request object itself before candidate retrieval, rather than hydrating candidates.
+
+```rust
+pub trait QueryHydrator<Q>: Any + Send + Sync
+where
+    Q: Clone + Send + Sync + 'static,
+{
+    fn enable(&self, query: &Q) -> bool;
+    async fn hydrate(&self, query: &Q) -> Result<Q, String>;
+    fn update(&self, query: &mut Q, hydrated: Q);
+    fn name(&self) -> &'static str;
+}
+```
+
+### Key Differences from Hydrator
+
+<AccordionGroup>
+  <Accordion title="Purpose">
+    - **QueryHydrator**: Enriches the request/query with user context (e.g., user action sequences, feature flags)
+    - **Hydrator**: Enriches candidates with additional metadata (e.g., author profiles, media info)
+  </Accordion>
+  
+  <Accordion title="Execution Timing">
+    - **QueryHydrator**: Runs early in the pipeline, before candidate sourcing
+    - **Hydrator**: Runs after candidates are retrieved from sources
+  </Accordion>
+  
+  <Accordion title="Type Parameters">
+    - **QueryHydrator**: Only generic over query type `Q`
+    - **Hydrator**: Generic over both query `Q` and candidate `C` types
+  </Accordion>
+</AccordionGroup>
+
+### Example: UserActionSeqQueryHydrator
+
+```rust home-mixer/query_hydrators/user_action_seq_query_hydrator.rs
+// Hydrates the query with user's recent engagement history
+impl QueryHydrator<HomeMixerQuery> for UserActionSeqQueryHydrator {
+    fn enable(&self, _query: &HomeMixerQuery) -> bool {
+        true  // Always fetch user action sequence
+    }
+    
+    async fn hydrate(&self, query: &HomeMixerQuery) -> Result<HomeMixerQuery, String> {
+        let user_id = query.user_id;
+        let actions = self.client.get_user_actions(user_id, self.max_actions).await?;
+        
+        let mut hydrated = query.clone();
+        hydrated.user_action_sequence = Some(actions);
+        Ok(hydrated)
+    }
+    
+    fn update(&self, query: &mut HomeMixerQuery, hydrated: HomeMixerQuery) {
+        query.user_action_sequence = hydrated.user_action_sequence;
+    }
+}
+```
+
+<Info>
+Query hydrators are essential for Phoenix models, which require user engagement history to make accurate predictions.
+</Info>
+
 ## See Also
 
 - [Source](/api/source) - Fetches initial candidates
