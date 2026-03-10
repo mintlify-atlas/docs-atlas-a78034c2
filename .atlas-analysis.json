@@ -1,0 +1,127 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "X For You Feed Algorithm",
+  "projectDescription": "Core recommendation system powering the For You feed on X, combining in-network and out-of-network content with Grok-based transformer ranking.",
+  "theme": "aspen",
+  "primaryColor": "#1DA1F2",
+  "lightColor": "#50B7F5",
+  "darkColor": "#0C85D0",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Getting Started",
+            "pages": [
+              "introduction",
+              "overview",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Core Components",
+            "pages": [
+              "components/home-mixer",
+              "components/phoenix",
+              "components/thunder",
+              "components/candidate-pipeline"
+            ]
+          },
+          {
+            "group": "How It Works",
+            "pages": [
+              "pipeline/stages",
+              "pipeline/scoring-and-ranking",
+              "pipeline/filtering"
+            ]
+          },
+          {
+            "group": "Phoenix ML System",
+            "pages": [
+              "phoenix/overview",
+              "phoenix/retrieval",
+              "phoenix/ranking",
+              "phoenix/architecture"
+            ]
+          },
+          {
+            "group": "Implementation",
+            "pages": [
+              "implementation/candidate-pipeline-framework",
+              "implementation/sources",
+              "implementation/hydrators",
+              "implementation/filters",
+              "implementation/scorers"
+            ]
+          },
+          {
+            "group": "Key Concepts",
+            "pages": [
+              "concepts/candidate-isolation",
+              "concepts/hash-based-embeddings",
+              "concepts/multi-action-prediction",
+              "concepts/design-decisions"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Candidate Pipeline Traits",
+            "pages": [
+              "api/source",
+              "api/hydrator",
+              "api/filter",
+              "api/scorer",
+              "api/selector",
+              "api/side-effect"
+            ]
+          },
+          {
+            "group": "Phoenix Models",
+            "pages": [
+              "api/phoenix/recsys-model",
+              "api/phoenix/retrieval-model",
+              "api/phoenix/grok-transformer"
+            ]
+          },
+          {
+            "group": "Home Mixer Components",
+            "pages": [
+              "api/home-mixer/sources",
+              "api/home-mixer/filters",
+              "api/home-mixer/scorers"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Grok-based transformer for engagement prediction",
+    "Two-stage retrieval and ranking pipeline",
+    "Candidate isolation attention masking",
+    "Multi-action prediction (like, repost, reply, etc.)",
+    "Hash-based embeddings for scalability",
+    "Composable pipeline framework",
+    "Real-time in-network post ingestion",
+    "Out-of-network content discovery"
+  ],
+  "publicApiSurface": [
+    "Source trait",
+    "Hydrator trait",
+    "Filter trait",
+    "Scorer trait",
+    "Selector trait",
+    "SideEffect trait",
+    "CandidatePipeline",
+    "RecsysModel (Phoenix Ranking)",
+    "RecsysRetrievalModel (Phoenix Retrieval)",
+    "Transformer with make_recsys_attn_mask",
+    "HomeMixer (ScoredPostsService gRPC endpoint)",
+    "Thunder in-memory post store"
+  ]
+}
